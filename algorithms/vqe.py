@@ -77,7 +77,7 @@ def solve_vqe(problem_instance, problem_type='tsp', num_travellers=1):
             else:
                 city_scores[i] = np.random.random()
         
-        # Build tour using quantum-guided greedy approach
+        # Build tour using a quantum-guided constructive heuristic
         tour = [0]  # Start from city 0
         unvisited = set(range(1, n))
         

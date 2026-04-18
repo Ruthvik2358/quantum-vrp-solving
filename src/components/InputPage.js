@@ -1,6 +1,13 @@
-import React, { useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { motion } from 'framer-motion';
 import { useNavigate } from 'react-router-dom';
-import { Zap, Activity } from 'lucide-react';
+import { Activity, Database, FlaskConical, Orbit, Sparkles } from 'lucide-react';
+import Loader from './Loader';
+
+const fadeUp = {
+  hidden: { opacity: 0, y: 18 },
+  visible: { opacity: 1, y: 0 },
+};
 
 function InputPage({ setResults }) {
   const navigate = useNavigate();
@@ -8,38 +15,68 @@ function InputPage({ setResults }) {
   const [matrixSize, setMatrixSize] = useState(5);
   const [problemType, setProblemType] = useState('tsp');
   const [matrix, setMatrix] = useState([]);
-  const [inputMode, setInputMode] = useState('generate'); // 'generate' or 'manual'
+  const [inputMode, setInputMode] = useState('generate');
   const [numTravellers, setNumTravellers] = useState(1);
 
-  const generateRandomMatrix = (size) => {
-    const newMatrix = Array(size).fill(0).map(() => 
-      Array(size).fill(0).map(() => Math.floor(Math.random() * 100) + 1)
-    );
-    
-    // Make diagonal zero (distance to itself)
-    for (let i = 0; i < size; i++) {
-      newMatrix[i][i] = 0;
-    }
-    
-    setMatrix(newMatrix);
-  };
+  const maxTravellers = Math.max(1, Math.floor(matrixSize / 2));
 
-  const handleMatrixCellChange = (row, col, value) => {
-    const newMatrix = [...matrix];
-    newMatrix[row][col] = parseInt(value) || 0;
-    setMatrix(newMatrix);
+  const normalizeMatrix = (sourceMatrix) =>
+    sourceMatrix.map((row) => row.map((cell) => Number.parseInt(cell, 10) || 0));
+
+  const resizeMatrix = (size, sourceMatrix = []) =>
+    Array.from({ length: size }, (_, rowIndex) =>
+      Array.from({ length: size }, (_, colIndex) => {
+        if (rowIndex === colIndex) return '0';
+        return sourceMatrix[rowIndex]?.[colIndex]?.toString() ?? '0';
+      })
+    );
+
+  const generateRandomMatrix = (size) => {
+    const nextMatrix = Array.from({ length: size }, (_, rowIndex) =>
+      Array.from({ length: size }, (_, colIndex) => {
+        if (rowIndex === colIndex) return '0';
+        return String(Math.floor(Math.random() * 90) + 10);
+      })
+    );
+    setMatrix(nextMatrix);
   };
 
   const createEmptyMatrix = (size) => {
-    const newMatrix = Array(size).fill(0).map(() => Array(size).fill(0));
-    setMatrix(newMatrix);
+    setMatrix(resizeMatrix(size));
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    
+  const handleMatrixCellChange = (row, col, value) => {
+    if (!/^\d*$/.test(value)) return;
+
+    setMatrix((current) =>
+      current.map((currentRow, rowIndex) =>
+        currentRow.map((cell, colIndex) => {
+          if (rowIndex !== row || colIndex !== col) return cell;
+          return value;
+        })
+      )
+    );
+  };
+
+  const handleMatrixSizeChange = (value) => {
+    const nextSize = Number.parseInt(value, 10);
+    if (Number.isNaN(nextSize)) return;
+    setMatrixSize(nextSize);
+    setNumTravellers((current) => Math.min(current, Math.max(1, Math.floor(nextSize / 2))));
+    setMatrix((current) => (current.length ? resizeMatrix(nextSize, current) : current));
+  };
+
+  useEffect(() => {
+    if (inputMode === 'manual' && matrix.length === 0) {
+      setMatrix(resizeMatrix(matrixSize));
+    }
+  }, [inputMode, matrix.length, matrixSize]);
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+
     if (matrix.length === 0) {
-      alert('Please generate a problem instance first!');
+      alert('Generate or define a matrix before launching the analysis.');
       return;
     }
 
@@ -52,282 +89,314 @@ function InputPage({ setResults }) {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          problem_instance: matrix,
+          problem_instance: normalizeMatrix(matrix),
           problem_type: problemType,
-          num_travellers: numTravellers
-        })
+          num_travellers: numTravellers,
+        }),
       });
 
       const data = await response.json();
-      
-      if (response.ok) {
-        setResults(data);
-        navigate('/results');
-      } else {
-        alert('Error: ' + (data.error || 'Unknown error occurred'));
+
+      if (!response.ok) {
+        alert(`Error: ${data.error || 'Unknown error occurred'}`);
+        return;
       }
+
+      setResults(data);
+      navigate('/results');
     } catch (error) {
-      alert('Failed to connect to server: ' + error.message);
+      alert(`Failed to connect to server: ${error.message}`);
     } finally {
       setLoading(false);
     }
   };
 
+  const matrixStats = useMemo(() => {
+    if (!matrix.length) {
+      return {
+        minimum: 0,
+        maximum: 0,
+        nonZeroCount: 0,
+      };
+    }
+
+    const values = normalizeMatrix(matrix).flat().filter((value) => value > 0);
+    return {
+      minimum: values.length ? Math.min(...values) : 0,
+      maximum: values.length ? Math.max(...values) : 0,
+      nonZeroCount: values.length,
+    };
+  }, [matrix]);
+
   return (
-    <div className="page-wrapper">
-      <div className="header">
-        <h1><Zap size={48} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '1rem' }} />Quantum Optimizer</h1>
-        <p>Compare quantum and classical optimization algorithms</p>
-        <div className="quantum-badge">
-          <Activity size={16} style={{ display: 'inline', verticalAlign: 'middle', marginRight: '0.5rem' }} />
-          QAOA · VQE · Classical Solvers
-        </div>
-      </div>
+    <motion.div
+      className="page-wrapper"
+      initial="hidden"
+      animate="visible"
+      variants={{ visible: { transition: { staggerChildren: 0.08 } } }}
+    >
+      <div className="page-shell">
+        <motion.div className="hero-shell hero-shell-light" variants={fadeUp} transition={{ duration: 0.2 }}>
+          <div className="hero-copy">
+            <div className="eyebrow">Quantum Route Research Console</div>
+            <h1>Vehicle Routing Problem Solver<br />By Quantum Computing</h1>
+            <p>
+              Define the problem envelope, synthesize or edit a route matrix, and prepare a calm,
+              lab-grade benchmark flow across QAOA, VQE, and Brute Force.
+            </p>
+            <div className="hero-badges">
+              <span className="hero-badge">
+                <Orbit size={15} />
+                Quantum tracks
+              </span>
+              <span className="hero-badge">
+                <FlaskConical size={15} />
+                Simulation setup
+              </span>
+              <span className="hero-badge">
+                <Database size={15} />
+                Matrix input
+              </span>
+            </div>
+          </div>
 
-      <div style={{ maxWidth: '1200px', margin: '0 auto' }}>
-        <div className="card">
-          <h2 style={{ marginBottom: '1.5rem', fontSize: '1.8rem' }}>Problem Configuration</h2>
-          
-          <form onSubmit={handleSubmit}>
-            <div className="grid grid-2">
-              <div className="input-group">
-                <label>Problem Type</label>
-                <select 
-                  value={problemType}
-                  onChange={(e) => setProblemType(e.target.value)}
-                >
-                  <option value="tsp">Traveling Salesman Problem (TSP)</option>
-                  <option value="optimization">General Optimization</option>
-                </select>
+          <div className="hero-aside">
+            <div className="metric-card metric-card-compact">
+              <span className="metric-label">Active solvers</span>
+              <strong className="metric-value metric-value-stacked">QAOA, VQE, Brute Force</strong>
+            </div>
+            <div className="metric-card metric-card-compact">
+              <span className="metric-label">Matrix size</span>
+              <strong className="metric-value">{matrixSize} × {matrixSize}</strong>
+            </div>
+            <div className="metric-card metric-card-compact">
+              <span className="metric-label">Routes</span>
+              <strong className="metric-value">{numTravellers === 1 ? 'Single route mode' : `${numTravellers} routes active`}</strong>
+            </div>
+          </div>
+        </motion.div>
+
+        <form onSubmit={handleSubmit} className="workspace-grid workspace-grid-light">
+          <motion.section className="card panel panel-large" variants={fadeUp} transition={{ duration: 0.18 }}>
+            <div className="panel-heading">
+              <div>
+                <div className="section-kicker">Simulation Setup</div>
+                <h2>Problem configuration</h2>
               </div>
-
-              <div className="input-group">
-                <label>Matrix Size (Number of Cities/Nodes)</label>
-                <input 
-                  type="number" 
-                  min="3" 
-                  max="10"
-                  value={matrixSize}
-                  onChange={(e) => setMatrixSize(parseInt(e.target.value))}
-                />
+              <div className="status-pill status-pill-light">
+                <Activity size={15} />
+                Ready
               </div>
             </div>
 
-            {/* Number of Travellers - only show for TSP */}
+            <div className="control-grid">
+              <label className="field">
+                <span className="field-label">Problem domain</span>
+                <select value={problemType} onChange={(event) => setProblemType(event.target.value)}>
+                  <option value="tsp">Traveling Salesman Problem</option>
+                  <option value="optimization">General Optimization</option>
+                </select>
+              </label>
+
+              <label className="field">
+                <span className="field-label">Node count</span>
+                <input
+                  type="number"
+                  min="3"
+                  max="10"
+                  value={matrixSize}
+                  onChange={(event) => handleMatrixSizeChange(event.target.value)}
+                />
+              </label>
+            </div>
+
             {problemType === 'tsp' && (
-              <div className="input-group" style={{ marginTop: '1rem' }}>
-                <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                  🧭 Number of Travellers
-                  <span style={{ 
-                    fontSize: '0.8rem', 
-                    color: 'var(--text-secondary)', 
-                    fontWeight: 'normal',
-                    background: 'rgba(99,102,241,0.15)',
-                    padding: '0.15rem 0.5rem',
-                    borderRadius: '0.25rem'
-                  }}>
-                    {numTravellers === 1 ? 'Single Traveller (Classic TSP)' : `${numTravellers} Travellers — cities split among them`}
-                  </span>
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginTop: '0.5rem' }}>
-                  <input
-                    type="range"
-                    min="1"
-                    max={Math.max(1, Math.floor(matrixSize / 2))}
-                    value={numTravellers}
-                    onChange={(e) => setNumTravellers(parseInt(e.target.value))}
-                    style={{ flex: 1 }}
-                  />
-                  <span className="mono" style={{ 
-                    fontSize: '1.5rem', 
-                    color: 'var(--quantum-cyan)', 
-                    minWidth: '2rem',
-                    textAlign: 'center'
-                  }}>
-                    {numTravellers}
-                  </span>
+              <div className="traveller-panel traveller-panel-light">
+                <div className="traveller-header">
+                  <div>
+                    <div className="field-label">Traveller allocation</div>
+                    <p className="support-copy">
+                      Allocate route density from a single closed tour to a depot-split configuration.
+                    </p>
+                  </div>
+                  <div className="traveller-value mono">{numTravellers}</div>
                 </div>
-                {numTravellers > 1 && (
-                  <p style={{ fontSize: '0.85rem', color: 'var(--text-secondary)', marginTop: '0.4rem' }}>
-                    All travellers start and return to City 0 (depot). {matrixSize - 1} cities will be split among {numTravellers} travellers (~{Math.ceil((matrixSize - 1) / numTravellers)} cities each).
-                  </p>
-                )}
+                <input
+                  className="slider-light"
+                  type="range"
+                  min="1"
+                  max={maxTravellers}
+                  value={numTravellers}
+                  onChange={(event) => setNumTravellers(Number.parseInt(event.target.value, 10))}
+                />
+                <div className="traveller-scale">
+                  <span>Single route</span>
+                  <span>{maxTravellers} max</span>
+                </div>
               </div>
             )}
 
-            <div style={{ marginTop: '1.5rem', textAlign: 'center' }}>
-              <div style={{ marginBottom: '1.5rem' }}>
-                <label style={{ marginRight: '1rem', color: 'var(--text-secondary)' }}>Input Mode:</label>
-                <button 
-                  type="button"
-                  className={`button ${inputMode === 'generate' ? 'button-primary' : 'button-secondary'}`}
-                  onClick={() => setInputMode('generate')}
-                  style={{ marginRight: '1rem' }}
-                >
-                  Random Generation
-                </button>
-                <button 
-                  type="button"
-                  className={`button ${inputMode === 'manual' ? 'button-primary' : 'button-secondary'}`}
-                  onClick={() => setInputMode('manual')}
-                >
-                  Manual Input
-                </button>
-              </div>
+            <div className="segmented-control">
+              <button
+                type="button"
+                className={`segment ${inputMode === 'generate' ? 'segment-active' : ''}`}
+                onClick={() => setInputMode('generate')}
+              >
+                Randomized matrix
+              </button>
+              <button
+                type="button"
+                className={`segment ${inputMode === 'manual' ? 'segment-active' : ''}`}
+                onClick={() => setInputMode('manual')}
+              >
+                Manual matrix
+              </button>
+            </div>
 
-              {inputMode === 'generate' ? (
-                <button 
-                  type="button"
-                  className="button button-secondary"
-                  onClick={() => generateRandomMatrix(matrixSize)}
-                >
-                  Generate Random Problem Instance
-                </button>
-              ) : (
-                <button 
-                  type="button"
-                  className="button button-secondary"
-                  onClick={() => createEmptyMatrix(matrixSize)}
-                >
-                  Create Empty Matrix for Manual Input
-                </button>
+            <div className="action-row">
+              <button
+                type="button"
+                className="button button-secondary"
+                onClick={() => (inputMode === 'generate' ? generateRandomMatrix(matrixSize) : createEmptyMatrix(matrixSize))}
+              >
+                {inputMode === 'generate' ? 'Synthesize candidate matrix' : 'Initialize editable grid'}
+              </button>
+              <button type="submit" className="button button-primary" disabled={loading || matrix.length === 0}>
+                {loading ? <Loader /> : 'Launch comparative analysis'}
+              </button>
+            </div>
+          </motion.section>
+
+          <motion.section className="card panel" variants={fadeUp} transition={{ duration: 0.18 }}>
+            <div className="panel-heading">
+              <div>
+                <div className="section-kicker">Study Brief</div>
+                <h2>Briefing notes</h2>
+              </div>
+              <Sparkles size={16} className="icon-soft" />
+            </div>
+            <div className="stack-list">
+              <div className="insight-block insight-block-light">
+                <span className="metric-label">Quantum set</span>
+                <p>QAOA and VQE provide two circuit-driven heuristic views over the same route matrix.</p>
+              </div>
+              <div className="insight-block insight-block-light">
+                <span className="metric-label">Classical anchor</span>
+                <p>Brute Force remains the exact or sampled classical control for quality benchmarking.</p>
+              </div>
+              <div className="insight-block insight-block-light">
+                <span className="metric-label">Verification</span>
+                <p>Use the resulting route sequence, total objective, and solver timing as the comparison basis.</p>
+              </div>
+            </div>
+          </motion.section>
+
+          <motion.section className="card panel panel-large matrix-panel" variants={fadeUp} transition={{ duration: 0.18 }}>
+            <div className="panel-heading">
+              <div>
+                <div className="section-kicker">Distance Matrix Workspace</div>
+                <h2>Matrix input</h2>
+              </div>
+              {matrix.length > 0 && (
+                <div className="status-pill status-pill-light status-pill-muted">
+                  <span className="mono">{matrixStats.nonZeroCount}</span>
+                  active entries
+                </div>
               )}
             </div>
 
-            {matrix.length > 0 && (
-              <div style={{ marginTop: '2rem' }}>
-                <h3 style={{ marginBottom: '1rem', color: 'var(--text-secondary)' }}>
-                  Cost Matrix (Distance between nodes)
-                  {inputMode === 'manual' && (
-                    <span style={{ fontSize: '0.9rem', marginLeft: '1rem', color: 'var(--warning)' }}>
-                      Click cells to edit values
-                    </span>
-                  )}
-                </h3>
-                <div style={{ 
-                  overflowX: 'auto',
-                  background: 'rgba(0, 0, 0, 0.3)',
-                  padding: '1rem',
-                  borderRadius: '0.5rem',
-                  border: '1px solid var(--dark-border)'
-                }}>
-                  <table style={{ 
-                    width: '100%', 
-                    borderCollapse: 'collapse',
-                    fontFamily: 'Space Mono, monospace'
-                  }}>
+            {matrix.length === 0 ? (
+              <div className="empty-state empty-state-light">
+                <Database size={26} />
+                <p>No matrix loaded</p>
+                <span>Generate or manually create a matrix</span>
+              </div>
+            ) : (
+              <>
+                <div className="matrix-toolbar">
+                  <div className="matrix-stat">
+                    <span className="metric-label">Minimum edge</span>
+                    <strong className="mono">{matrixStats.minimum}</strong>
+                  </div>
+                  <div className="matrix-stat">
+                    <span className="metric-label">Maximum edge</span>
+                    <strong className="mono">{matrixStats.maximum}</strong>
+                  </div>
+                  <div className="matrix-stat">
+                    <span className="metric-label">Edit mode</span>
+                    <strong>{inputMode === 'manual' ? 'Interactive' : 'Read only'}</strong>
+                  </div>
+                </div>
+
+                <div className="matrix-shell">
+                  <table className="matrix-table matrix-table-light">
                     <thead>
                       <tr>
-                        <th style={{ padding: '0.5rem', color: 'var(--quantum-purple)' }}></th>
-                        {matrix[0].map((_, i) => (
-                          <th key={i} style={{ padding: '0.5rem', color: 'var(--quantum-purple)' }}>
-                            {i}
-                          </th>
+                        <th className="matrix-corner">i / j</th>
+                        {matrix[0].map((_, columnIndex) => (
+                          <th key={columnIndex} className="mono">N{columnIndex}</th>
                         ))}
                       </tr>
                     </thead>
                     <tbody>
-                      {matrix.map((row, i) => (
-                        <tr key={i}>
-                          <td style={{ 
-                            padding: '0.5rem', 
-                            fontWeight: 'bold',
-                            color: 'var(--quantum-purple)'
-                          }}>
-                            {i}
-                          </td>
-                          {row.map((cell, j) => (
-                            <td key={j} style={{ 
-                              padding: '0.5rem', 
-                              textAlign: 'center',
-                            }}>
-                              {inputMode === 'manual' ? (
-                                <input
-                                  type="number"
-                                  value={cell}
-                                  onChange={(e) => handleMatrixCellChange(i, j, e.target.value)}
-                                  disabled={i === j}
-                                  style={{
-                                    width: '60px',
-                                    padding: '0.25rem',
-                                    background: i === j ? 'rgba(0,0,0,0.5)' : 'rgba(99, 102, 241, 0.1)',
-                                    border: '1px solid var(--dark-border)',
-                                    borderRadius: '0.25rem',
-                                    color: 'var(--text-primary)',
-                                    textAlign: 'center',
-                                    fontFamily: 'Space Mono, monospace'
-                                  }}
-                                />
-                              ) : (
-                                <span style={{ 
-                                  color: cell === 0 ? 'var(--text-secondary)' : 'var(--text-primary)'
-                                }}>
-                                  {cell}
-                                </span>
-                              )}
-                            </td>
-                          ))}
+                      {matrix.map((row, rowIndex) => (
+                        <tr key={rowIndex}>
+                          <th className="mono">N{rowIndex}</th>
+                          {row.map((cell, columnIndex) => {
+                            const diagonal = rowIndex === columnIndex;
+                            return (
+                              <td key={columnIndex} className={diagonal ? 'matrix-cell matrix-cell-diagonal' : 'matrix-cell'}>
+                                {inputMode === 'manual' ? (
+                                  <input
+                                    type="text"
+                                    inputMode="numeric"
+                                    pattern="[0-9]*"
+                                    value={cell}
+                                    disabled={diagonal}
+                                    onFocus={(event) => event.target.select()}
+                                    onChange={(event) => handleMatrixCellChange(rowIndex, columnIndex, event.target.value)}
+                                    className="matrix-input mono"
+                                  />
+                                ) : (
+                                  <span className="mono">{Number.parseInt(cell, 10) || 0}</span>
+                                )}
+                              </td>
+                            );
+                          })}
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              </div>
+              </>
             )}
+          </motion.section>
 
-            <div style={{ marginTop: '2rem', textAlign: 'center' }}>
-              <button 
-                type="submit"
-                className="button button-primary"
-                disabled={loading || matrix.length === 0}
-                style={{ minWidth: '200px' }}
-              >
-                {loading ? (
-                  <span className="loading">
-                    <span>Computing</span>
-                    <span className="loading-dots">
-                      <span className="loading-dot"></span>
-                      <span className="loading-dot"></span>
-                      <span className="loading-dot"></span>
-                    </span>
-                  </span>
-                ) : (
-                  'Solve Problem'
-                )}
-              </button>
+          <motion.section className="card panel" variants={fadeUp} transition={{ duration: 0.18 }}>
+            <div className="panel-heading">
+              <div>
+                <div className="section-kicker">Method Notes</div>
+                <h2>Documentation notes</h2>
+              </div>
             </div>
-          </form>
-        </div>
-
-        <div className="card">
-          <h3 style={{ marginBottom: '1rem' }}>About This Tool</h3>
-          <p style={{ color: 'var(--text-secondary)', lineHeight: '1.8', marginBottom: '1rem' }}>
-            This tool compares quantum algorithms (QAOA and VQE) with classical algorithms 
-            (Brute Force, Greedy, and Nearest Neighbor) for solving optimization problems. 
-            Generate a problem instance, submit it, and view comprehensive analysis of how 
-            different approaches perform on the same problem.
-          </p>
-          
-          <h4 style={{ marginTop: '1.5rem', marginBottom: '0.5rem', color: 'var(--quantum-cyan)' }}>
-            How to verify solution correctness:
-          </h4>
-          <ul style={{ color: 'var(--text-secondary)', lineHeight: '1.8', paddingLeft: '2rem' }}>
-            <li><strong>Compare costs:</strong> Lower cost = better solution. The algorithm with lowest cost found the best path.</li>
-            <li><strong>Check solution path:</strong> Verify it visits all nodes exactly once and returns to start.</li>
-            <li><strong>Brute Force baseline:</strong> For small problems (≤7 nodes), Brute Force tries all possibilities and gives the optimal solution.</li>
-            <li><strong>Manual verification:</strong> Add up distances in the solution path using the matrix to verify the reported cost.</li>
-          </ul>
-
-          <h4 style={{ marginTop: '1.5rem', marginBottom: '0.5rem', color: 'var(--quantum-cyan)' }}>
-            Input Options:
-          </h4>
-          <ul style={{ color: 'var(--text-secondary)', lineHeight: '1.8', paddingLeft: '2rem' }}>
-            <li><strong>Random Generation:</strong> Automatically creates a symmetric distance matrix with random values.</li>
-            <li><strong>Manual Input:</strong> Enter your own cost matrix. Set diagonal to 0 (distance from node to itself).</li>
-          </ul>
-        </div>
+            <div className="stack-list">
+              <div className="doc-block">
+                <strong>Small instances</strong>
+                <p>Brute Force remains the benchmark reference because it fully enumerates the route space.</p>
+              </div>
+              <div className="doc-block">
+                <strong>Quantum timing</strong>
+                <p>Observed runtime reflects <span className="doc-highlight">simulation overhead</span>, not native QPU timing.</p>
+              </div>
+              <div className="doc-block">
+                <strong>Input hygiene</strong>
+                <p>Keep the diagonal at zero and verify edge weights before launching the study.</p>
+              </div>
+            </div>
+          </motion.section>
+        </form>
       </div>
-    </div>
+    </motion.div>
   );
 }
 

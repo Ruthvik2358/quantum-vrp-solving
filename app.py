@@ -1,12 +1,9 @@
 from flask import Flask, request, jsonify, send_from_directory
 from flask_cors import CORS
-import json
 import os
 from algorithms.qaoa import solve_qaoa
 from algorithms.vqe import solve_vqe
 from algorithms.brute_force import solve_brute_force
-from algorithms.greedy import solve_greedy
-from algorithms.nearest_neighbor import solve_nearest_neighbor
 
 # Determine static folder
 static_folder = 'build' if os.path.exists('build') else None
@@ -25,10 +22,8 @@ def solve():
         qaoa_result = solve_qaoa(problem_instance, problem_type, num_travellers)
         vqe_result = solve_vqe(problem_instance, problem_type, num_travellers)
 
-        # Run classical algorithms
+        # Run classical algorithm
         brute_force_result = solve_brute_force(problem_instance, problem_type, num_travellers)
-        greedy_result = solve_greedy(problem_instance, problem_type, num_travellers)
-        nearest_neighbor_result = solve_nearest_neighbor(problem_instance, problem_type, num_travellers)
 
         response = {
             'quantum': {
@@ -36,9 +31,7 @@ def solve():
                 'vqe': vqe_result
             },
             'classical': {
-                'brute_force': brute_force_result,
-                'greedy': greedy_result,
-                'nearest_neighbor': nearest_neighbor_result
+                'brute_force': brute_force_result
             },
             'meta': {
                 'num_travellers': num_travellers,
